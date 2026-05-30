@@ -70,27 +70,30 @@ class TwinDetector:
 
     @staticmethod
     def _same_bssid_reasons(previous: Network, current: Network) -> list:
-        reasons = []
+        # Only a security-suite change on an existing BSSID is alert-worthy.
+        # Channel changes happen naturally (band-steering, DFS event, roaming
+        # client triggering an AP retune) — too noisy to alert on.
         if previous.security != current.security:
-            reasons.append(
+            return [
                 f"security changed for {current.bssid} "
                 f"({previous.security} vs {current.security})"
-            )
-        if previous.channel != current.channel:
-            reasons.append(
-                f"channel changed for {current.bssid} "
-                f"({previous.channel} vs {current.channel})"
-            )
-        return reasons
+            ]
+        return []
 
     @staticmethod
     def _new_bssid_reasons(reference_bssid: str, reference: Network, current: Network) -> list:
-        reasons = [f"different BSSID ({reference_bssid} vs {current.bssid})"]
+        # Multiple BSSIDs sharing one SSID is the *normal* shape of a mesh
+        # or enterprise multi-AP deployment (LEGO has 3 APs, Avital has 3, etc.)
+        # — flagging it just on "different BSSID" buries the real signal in
+        # false positives. The unique fingerprint of an evil twin is a
+        # SECURITY SUITE that doesn't match: there's no legitimate reason for
+        # the same SSID to be advertised both WPA2 and Open. Only fire then.
         if reference.security != current.security:
-            reasons.append(f"security mismatch ({reference.security} vs {current.security})")
-        if reference.channel != current.channel:
-            reasons.append(f"channel mismatch ({reference.channel} vs {current.channel})")
-        return reasons
+            return [
+                f"security mismatch ({reference.security} vs {current.security})",
+                f"between {reference_bssid} and {current.bssid}",
+            ]
+        return []
 
     def observe(self, net: Network) -> Optional[str]:
         """Record a beacon. Returns an alert string if this observation is suspicious."""
